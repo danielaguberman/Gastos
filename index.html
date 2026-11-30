@@ -23,6 +23,7 @@
   --accent:#58c2a6; --accent-fg:#0d1511; --dani:#7ea6e8; --nico:#e0a15c; --both:#a2ada6;
   --pos:#58c2a6; --neg:#e58a79; --chip:#26302b; color-scheme:dark}
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.45;
   padding-block:20px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:640px;margin-inline:auto;display:flex;flex-direction:column;gap:16px}
@@ -97,8 +98,8 @@ button.row:hover{background:var(--chip)}
   <div class="top">
     <h1>Gastos con Nico</h1>
     <div class="acts">
-      <button class="btn" id="btn-sync" hidden>Actualizar desde la planilla</button>
-      <button class="btn main" id="btn-add">Agregar gasto</button>
+      <button class="btn" id="btn-sync">Actualizar</button>
+      <button class="btn main" id="btn-add">Agregar en la planilla</button>
     </div>
   </div>
   <div id="msg" hidden></div>
@@ -130,7 +131,7 @@ button.row:hover{background:var(--chip)}
     <button class="tab" data-tab="cat" role="tab">Categorías</button>
   </div>
   <div id="panel"></div>
-  <p class="note">Solo se muestran gastos compartidos, cosas que uno pagó por el otro y préstamos; lo que es solo de cada uno queda afuera. Los gastos con la tarjeta BNA vienen de la planilla de Dani. Para cambiar de quién es o si es compartido, se edita en la planilla y se actualiza acá. Lo demás se carga a mano con «Agregar gasto».</p>
+  <p class="note">Solo se muestran gastos compartidos, cosas que uno pagó por el otro y préstamos. Todo sale de la planilla compartida: para agregar o corregir un gasto, tocá «Agregar en la planilla» y cargalo ahí.</p>
 </div>
 
 <div class="ov" id="ov" hidden>
@@ -165,6 +166,15 @@ button.row:hover{background:var(--chip)}
       <button type="button" class="btn" id="f-cancel">Cancelar</button>
       <button type="submit" class="btn main" id="f-save">Guardar</button>
     </div>
+  </form>
+</div>
+
+<div class="ov" id="ov-key" hidden>
+  <form class="sheet" id="f-key-form" autocomplete="off">
+    <h2>Gastos con Nico</h2>
+    <div class="f"><label for="f-key">Clave</label><input id="f-key" type="password" autocomplete="off"></div>
+    <div id="key-err" class="msg err" hidden></div>
+    <div class="foot"><span style="flex:1"></span><button class="btn main" type="submit">Entrar</button></div>
   </form>
 </div>
 
@@ -224,7 +234,7 @@ button.row:hover{background:var(--chip)}
   function entries(){
     var out=[];
     S.bna.forEach(function(d){
-      out.push({id:d.id,src:'bna',tipo:'gasto',moneda:'ARS',monto:d.monto,desc:d.desc,categoria:d.categoria||guessCat(d.desc||''),
+      out.push({id:d.id,src:'bna',tipo:'gasto',moneda:d.moneda||'ARS',tarjeta:d.tarjeta,monto:d.monto,desc:d.desc,categoria:d.categoria||guessCat(d.desc||''),
         fecha:d.fecha,cuotas:Math.max(1,d.cuotas||1),primera:d.fecha.slice(0,7),pagador:'dani',
         dueno:d.deNico?'nico':(d.compartido?'compartido':'dani'),raw:d});
     });
@@ -250,7 +260,7 @@ button.row:hover{background:var(--chip)}
   }
   function allParts(){
     var out=[];
-    entries().forEach(function(e){parts(e).forEach(function(p){out.push({e:e,ym:p.ym,idx:p.idx,n:p.n,amount:p.amount,eff:effect(e,p.amount)})})});
+    entries().forEach(function(e){parts(e).forEach(function(p){if(p.ym<CUENTA_DESDE)return;out.push({e:e,ym:p.ym,idx:p.idx,n:p.n,amount:p.amount,eff:effect(e,p.amount)})})});
     return out;
   }
 
@@ -298,7 +308,7 @@ button.row:hover{background:var(--chip)}
     if(e.tipo==='gasto')bits.push(e.categoria);
     if(e.casa)bits.push('Casa');
     if(e.moneda==='USD')bits.push('USD');
-    if(e.src==='bna')bits.push('BNA');
+    if(e.src==='bna')bits.push(e.tarjeta||'Tarjeta');
     return bits.join(' · ');
   }
   function renderMov(inM){
@@ -308,7 +318,7 @@ button.row:hover{background:var(--chip)}
       var e=p.e;
       var t=el('div',{class:'t'},el('span',{class:'dot '+(e.tipo!=='gasto'?'compartido':e.dueno)}),e.tipo==='pago'?'Pago entre nosotros':e.desc);
       var row=el('button',{class:'row',type:'button'},t,el('div',{class:'a',text:fmt(p.amount,e.moneda)}),el('div',{class:'m',text:metaLine(p)}),el('div',{class:'e'},effText(p.eff,e.moneda)));
-      row.addEventListener('click',function(){openForm(e)});
+      row.addEventListener('click',function(){openForm()});
       box.append(row);
     });
     return box;
@@ -454,7 +464,7 @@ button.row:hover{background:var(--chip)}
     $('f-pago').options[0].textContent=pago?'Dani (le pagó a Nico)':(pres?'Dani (le prestó a Nico)':'Dani');
     $('f-pago').options[1].textContent=pago?'Nico (le pagó a Dani)':(pres?'Nico (le prestó a Dani)':'Nico');
   }
-  function openForm(e,pre){
+  function openFormOld(e,pre){
     S.editing=e||null;
     $('form-err').hidden=true;
     var bna=e&&e.src==='bna';
@@ -508,49 +518,82 @@ button.row:hover{background:var(--chip)}
     try{await S.db.doc('gastos/'+e.id).delete();closeForm()}catch(x){var er=$('form-err');er.textContent='No se pudo eliminar.';er.hidden=false}
   }
 
-  /* ---------- sincronizar con la planilla ---------- */
-  function slug(s){return String(s).toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,14)}
-  async function syncSheet(){
-    var btn=$('btn-sync');
-    if(!S.mcp||!S.db)return;
-    btn.disabled=true;showMsg('Leyendo la planilla…');
-    try{
-      var res=await S.mcp.callTool('Google Sheets','get_values',{spreadsheetId:SHEET_ID,range:SHEET_RANGE},{cache:false});
-      var a=res&&res.payload;if(typeof a==='string'){try{a=JSON.parse(a)}catch(_){}}
-      var vals=a&&a.values;
-      if(!Array.isArray(vals))throw {code:'shape',message:'La planilla respondió algo inesperado.'};
-      var seen={},rows={},n=0;
-      vals.forEach(function(r){
-        var m=String(r[0]||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m)return;
-        var monto=parseAR(r[2]);if(!(monto>0))return;
-        var fecha=m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2);
-        var base='b'+fecha.replace(/-/g,'')+'-'+slug(r[1]||'')+'-'+Math.round(monto*100);
-        seen[base]=(seen[base]||0)+1;
-        var id=base+(seen[base]>1?'-'+seen[base]:'');
-        rows[id]={fecha:fecha,desc:String(r[1]||'').trim(),monto:monto,cuotas:Math.max(1,parseInt(r[3],10)||1),deNico:String(r[4]||'').trim()==='Sí',compartido:String(r[5]||'').trim()==='Sí'};
-        n++;
-      });
-      var cur={};S.bna.forEach(function(d){cur[d.id]=d});
-      var added=0,changed=0,removed=0;
-      for(var id in rows){
-        var o=rows[id],c=cur[id];
-        if(!c){o.categoria=guessCat(o.desc);await S.db.doc('bna/'+id).set(o);added++}
-        else if(c.monto!==o.monto||c.cuotas!==o.cuotas||c.deNico!==o.deNico||c.compartido!==o.compartido||c.desc!==o.desc||c.fecha!==o.fecha){
-          o.categoria=c.categoria||guessCat(o.desc);await S.db.doc('bna/'+id).set(o);changed++}
-      }
-      for(var k in cur){if(!rows[k]){await S.db.doc('bna/'+k).delete();removed++}}
-      showMsg('Listo: '+n+' gastos de la tarjeta BNA en la planilla ('+added+' nuevos, '+changed+' cambiados, '+removed+' quitados).');
-    }catch(x){
-      var c=x&&x.code,t='No se pudo leer la planilla.';
-      if(c==='needs_reauth'||c==='server_not_connected')t='Conectá Google Sheets en Configuración → Conectores de claude.ai y probá de nuevo.';
-      else if(c==='not_in_manifest'||c==='consent_required')t='Faltó permitir el acceso a Google Sheets para esta página.';
-      else if(c==='server_unavailable'||c==='upstream_error')t='Google Sheets no respondió. Probá de nuevo en un momento.';
-      else if(c==='tool_error')t='Google Sheets rechazó la lectura: '+(x.message||'');
-      else if(c==='invalid_argument')t='Tu acceso solo permite mirar, no guardar.';
-      else if(c==='quota_exceeded')t='La base compartida llegó a su límite.';
-      showMsg(t,true);
-    }finally{btn.disabled=false}
+  /* ---------- lectura de la planilla compartida (Google Sheets) ---------- */
+  var SHEET_ID='1D2Lw4pEKrA3XP82Bg2sxHZAj0lnqA5p0wPfHYUtBn20';
+  /* La cuenta arranca en noviembre 2026: lo anterior ya está saldado. */
+  var CUENTA_DESDE=2026*12+10;
+  var SHEET_URL='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/edit#gid=0';
+  function csvUrl(tab){return 'https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&sheet='+encodeURIComponent(tab)}
+  function parseCSV(t){
+    var rows=[],r=[],c='',q=false;
+    for(var i=0;i<t.length;i++){
+      var ch=t[i];
+      if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}
+      else if(ch==='"')q=true;
+      else if(ch===','){r.push(c);c=''}
+      else if(ch==='\n'){r.push(c);rows.push(r);r=[];c=''}
+      else if(ch!=='\r')c+=ch;
+    }
+    if(c!==''||r.length){r.push(c);rows.push(r)}
+    return rows;
   }
+  async function getTab(tab){
+    var res=await fetch(csvUrl(tab));
+    var t=await res.text();
+    if(!res.ok||/^\s*<(!doctype|html)/i.test(t))throw {code:'private'};
+    return parseCSV(t);
+  }
+  function two(n){return ('0'+n).slice(-2)}
+  function toISO(s){
+    s=String(s||'').trim();var m;
+    if(m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/)){var y=+m[3];if(y<100)y+=2000;return y+'-'+two(m[2])+'-'+two(m[1])}
+    if(m=s.match(/^(\d{1,2})\/(\d{4})$/))return m[2]+'-'+two(m[1])+'-01';
+    if(m=s.match(/^(\d{4})-(\d{2})-(\d{2})/))return m[1]+'-'+m[2]+'-'+m[3];
+    return '';
+  }
+  function slug(s){return String(s).toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,14)}
+  function parseBna(vals){
+    var seen={},out=[];
+    vals.forEach(function(r){
+      var fecha=toISO(r[0]);if(!fecha)return;
+      var monto=parseAR(r[2]);if(!(monto>0))return;
+      var base='b'+fecha.replace(/-/g,'')+'-'+slug(r[1]||'')+'-'+Math.round(monto*100);
+      seen[base]=(seen[base]||0)+1;
+      out.push({id:base+(seen[base]>1?'-'+seen[base]:''),fecha:fecha,desc:String(r[1]||'').trim(),monto:monto,cuotas:Math.max(1,parseInt(r[3],10)||1),
+        deNico:String(r[4]||'').trim()==='Sí',compartido:String(r[5]||'').trim()==='Sí',
+        tarjeta:String(r[6]||'').trim()||'Tarjeta',moneda:/d[oó]lar|usd/i.test(r[7]||'')?'USD':'ARS'});
+    });
+    return out;
+  }
+  function parseManual(rows){
+    var out=[];
+    rows.slice(1).forEach(function(r,i){
+      var f=toISO(r[0]),monto=parseAR(r[2]);
+      if(!f||!(monto>0))return;
+      var tt=String(r[4]||'').toLowerCase(),tipo=/pr[eé]stamo/.test(tt)?'prestamo':(/pago/.test(tt)?'pago':'gasto');
+      var du=String(r[6]||'').toLowerCase(),dueno=/nico/.test(du)?'nico':(/dani/.test(du)?'dani':'compartido');
+      var casa=tipo==='gasto'&&/^s/i.test(String(r[9]||'').trim());
+      var desc=String(r[1]||'').trim(),pr=toISO(r[8]);
+      out.push({id:'m'+(i+2),tipo:tipo,moneda:/d[oó]lar|usd/i.test(r[3]||'')?'USD':'ARS',monto:monto,
+        desc:tipo==='pago'?'Pago entre nosotros':(desc||(tipo==='prestamo'?'Préstamo':'Sin detalle')),
+        categoria:String(r[10]||'').trim()||'Otros',fecha:f,cuotas:tipo==='gasto'?Math.max(1,parseInt(r[7],10)||1):1,
+        primera:pr?pr.slice(0,7):f.slice(0,7),pagador:/nico/i.test(r[5]||'')?'nico':'dani',dueno:casa?'compartido':dueno,casa:casa});
+    });
+    return out;
+  }
+  async function load(){
+    var btn=$('btn-sync');btn.disabled=true;
+    try{
+      var res=await Promise.all([getTab('Tarjetas compartidas'),getTab('Gastos compartidos')]);
+      S.bna=parseBna(res[0].slice(1));S.gastos=parseManual(res[1]);
+      S.loaded.bna=S.loaded.gastos=true;showMsg('');
+    }catch(x){
+      S.loaded.bna=S.loaded.gastos=true;
+      showMsg(x&&x.code==='private'?'No se puede leer la planilla. Dani tiene que compartirla con «Cualquier persona con el enlace» como lector.':'No se pudo leer la planilla. Revisá la conexión y tocá Actualizar.',true);
+    }finally{btn.disabled=false;render()}
+  }
+  function syncSheet(){return load()}
+  function openForm(){window.open(SHEET_URL,'_blank','noopener')}
 
   /* ---------- arranque ---------- */
   function snapDocs(snap){return snap.docs.map(function(d){var o=Object.assign({},d.data());o.id=d.id;return o})}
@@ -576,19 +619,32 @@ button.row:hover{background:var(--chip)}
     $('ov').addEventListener('click',function(e){if(e.target===$('ov'))closeForm()});
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('ov').hidden)closeForm()});
   }
+  var CLAVE_HASH='e88e96150c1ced912cf9a514eae381fdf173270c43934ef5c53c9e2a69175e92';
+  async function sha(t){var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return Array.from(new Uint8Array(b)).map(function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
+  function unlocked(){try{return localStorage.getItem('gastos-ok')===CLAVE_HASH}catch(_){return false}}
   async function boot(){
     wire();
     try{var q=localStorage.getItem('gastos-quien');if(q==='dani'||q==='nico')S.me=q}catch(_){ }
+    if(unlocked()){start();return}
+    document.querySelector('.wrap').hidden=true;
+    $('ov-key').hidden=false;
+    $('f-key').focus();
+    $('f-key-form').addEventListener('submit',async function(ev){
+      ev.preventDefault();
+      var er=$('key-err');er.hidden=true;
+      try{
+        var h=await sha($('f-key').value.trim().toLowerCase());
+        if(h!==CLAVE_HASH){er.textContent='La clave no es correcta.';er.hidden=false;return}
+        try{localStorage.setItem('gastos-ok',CLAVE_HASH)}catch(_){ }
+        $('ov-key').hidden=true;document.querySelector('.wrap').hidden=false;
+        start();
+      }catch(x){er.textContent='Este navegador no puede verificar la clave. Abrí la página desde su dirección en GitHub.';er.hidden=false}
+    });
+  }
+  async function start(){
     render();
-    var pick=function(name){return window.claude&&window.claude.use?window.claude.use(name).catch(function(){return null}):Promise.resolve(null)};
-    var res=await Promise.all([pick('db'),pick('user'),pick('mcp')]);
-    S.db=res[0];S.user=res[1];S.mcp=res[2];
-    var stored=null;try{stored=localStorage.getItem('gastos-quien')}catch(_){ }
-    if(!stored&&S.user&&S.user.isOwner&&!S.user.isOwner())S.me='nico';
-    if(S.mcp&&S.user&&S.user.isOwner&&S.user.isOwner())$('btn-sync').hidden=false;
-    if(!S.db){S.loaded.bna=S.loaded.gastos=true;showMsg('La base compartida no está disponible en esta vista; solo se pueden mirar los datos de ejemplo vacíos.',true);render();return}
-    S.db.collection('bna').onSnapshot(function(s){S.bna=snapDocs(s);S.loaded.bna=true;render()},function(){S.loaded.bna=true;showMsg('No se pudieron leer los gastos de la tarjeta.',true);render()});
-    S.db.collection('gastos').onSnapshot(function(s){S.gastos=snapDocs(s);S.loaded.gastos=true;render()},function(){S.loaded.gastos=true;showMsg('No se pudieron leer los gastos cargados a mano.',true);render()});
+    await load();
+    setInterval(function(){if(!document.hidden)load()},60000);
   }
   boot();
 })();
