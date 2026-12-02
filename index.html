@@ -241,7 +241,7 @@ button.row:hover{background:var(--chip)}
     S.gastos.forEach(function(d){
       out.push({id:d.id,src:'manual',tipo:d.tipo||'gasto',moneda:d.moneda||'ARS',monto:d.monto,desc:d.desc||'',categoria:d.categoria||'Otros',
         fecha:d.fecha,cuotas:Math.max(1,d.cuotas||1),primera:d.primera||d.fecha.slice(0,7),pagador:d.pagador||'dani',
-        dueno:d.dueno||'compartido',casa:!!d.casa,raw:d});
+        dueno:d.dueno||'compartido',casa:!!d.casa,devuelto:!!d.devuelto,raw:d});
     });
     /* solo lo que involucra a los dos: se omite lo que cada uno pagó para sí mismo */
     return out.filter(function(e){return e.tipo!=='gasto'||e.dueno==='compartido'||e.dueno!==e.pagador});
@@ -254,13 +254,13 @@ button.row:hover{background:var(--chip)}
     return e.dueno==='nico'?0:(e.dueno==='dani'?-a:-a/2);
   }
   function parts(e){
-    var n=e.tipo!=='gasto'?1:e.cuotas,start=ymOf(e.tipo!=='gasto'?e.fecha.slice(0,7):e.primera),a=e.monto/n,out=[];
+    var n=e.tipo!=='gasto'?1:e.cuotas,start=ymOf((e.tipo==='gasto'||e.tipo==='pago')?e.primera:e.fecha.slice(0,7)),a=e.monto/n,out=[];
     for(var i=0;i<n;i++)out.push({ym:start+i,idx:i+1,n:n,amount:a});
     return out;
   }
   function allParts(){
     var out=[];
-    entries().forEach(function(e){parts(e).forEach(function(p){if(p.ym<CUENTA_DESDE)return;out.push({e:e,ym:p.ym,idx:p.idx,n:p.n,amount:p.amount,eff:effect(e,p.amount)})})});
+    entries().forEach(function(e){parts(e).forEach(function(p){if(p.ym<CUENTA_DESDE)return;out.push({e:e,ym:p.ym,idx:p.idx,n:p.n,amount:p.amount,eff:e.devuelto?0:effect(e,p.amount)})})});
     return out;
   }
 
@@ -307,6 +307,7 @@ button.row:hover{background:var(--chip)}
     if(p.n>1)bits.push('cuota '+p.idx+'/'+p.n);
     if(e.tipo==='gasto')bits.push(e.categoria);
     if(e.casa)bits.push('Casa');
+    if(e.devuelto)bits.push('devuelto');
     if(e.moneda==='USD')bits.push('USD');
     if(e.src==='bna')bits.push(e.tarjeta||'Tarjeta');
     return bits.join(' · ');
@@ -577,7 +578,7 @@ button.row:hover{background:var(--chip)}
       out.push({id:'m'+(i+2),tipo:tipo,moneda:/d[oó]lar|usd/i.test(r[2]||'')?'USD':'ARS',monto:monto,
         desc:tipo==='pago'?'Pago entre nosotros':(desc||(tipo==='prestamo'?'Préstamo':'Sin detalle')),
         categoria:String(r[10]||'').trim()||'Otros',fecha:f,cuotas:tipo==='gasto'?Math.max(1,parseInt(r[7],10)||1):1,
-        primera:pr?pr.slice(0,7):f.slice(0,7),pagador:/nico/i.test(r[5]||'')?'nico':'dani',dueno:casa?'compartido':dueno,casa:casa});
+        primera:pr?pr.slice(0,7):f.slice(0,7),pagador:/nico/i.test(r[5]||'')?'nico':'dani',dueno:casa?'compartido':dueno,casa:casa,devuelto:/^s/i.test(String(r[12]||'').trim())});
     });
     return out;
   }
@@ -585,7 +586,7 @@ button.row:hover{background:var(--chip)}
     var btn=$('btn-sync');btn.disabled=true;
     try{
       var tab=await getTab('Gastos compartidos');
-      S.bna=parseBna(tab.slice(1).map(function(r){return r.slice(12)}));S.gastos=parseManual(tab);
+      S.bna=[];S.gastos=parseManual(tab);
       S.loaded.bna=S.loaded.gastos=true;showMsg('');
     }catch(x){
       S.loaded.bna=S.loaded.gastos=true;
